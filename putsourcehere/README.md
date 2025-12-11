@@ -2,6 +2,7 @@
   Tags: DevOps
   Label: 🐳 Ambiente de desenvolvimento docker
   Description: README de um diretório putsourcehere dentro de scripts Docker no GitHub, indicando um local para código fonte.
+  technical_requirement: DevOps, Docker, Docker Compose, Containerization, Bash Scripting, Python, Flask, Nginx, MySQL, Git, SSL/TLS, Linux, Debian, WSL2, Java, Maven, React, PHP, Android, Web Server Configuration, Database Management, Development Environment Automation, CI/CD, Microservices Architecture, Full-Stack Development, CORS
   path_hook: hookfigma.hook6
 -->
 

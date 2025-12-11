@@ -1,8 +1,9 @@
 <!-- 
-  Tags: DevOps
+  Tags: DevOps,Fund
   Label: 🐳 Ambiente de desenvolvimento com Docker
-  Description: Configuração de ambiente de desenvolvimento utilizando Docker Compose.
-  path_hook: hookfigma.hook6
+  Description:⭐ Configuração de ambiente de desenvolvimento utilizando Docker Compose.
+  technical_requirement: Docker, Docker Compose, MySQL, Python, SSL, Bash Scripting, Debian 12, Hyper-V, WSL2, SSH, Git, dos2unix
+  path_hook: hookfigma.hook6,hookfigma.hook10
 -->
 
 # Script Docker [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](http://makeapullrequest.com) [![GitHub issues](https://img.shields.io/github/issues/fabiuniz/repo.svg)](https://github.com/fabiuniz/repo/issues) ![GitHub contributors](https://img.shields.io/github/contributors/fabiuniz/repo.svg)

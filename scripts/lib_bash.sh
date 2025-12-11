@@ -623,8 +623,11 @@ function compactdisk() {
     done
     lsblk  /dev/sda
     lscpu;
+    dd if=/dev/zero of=/zero.img bs=1M; rm /zero.img;
     shutdown
     echo "Configuração concluída. "
+    echo "Utilize o comando para terminar a compactação do VHDX no powershell do windows . "
+    echo "Optimize-VHD -Path vmllinuxdx-ssh-web_db11.8.vhdx -Mode Full"
 }
 # Nome da imagem que você deseja verificar
 # Função para verificar se a imagem existe localmente
@@ -676,21 +679,26 @@ function liberafreespace(){
     echo "Removendo arquivos temporários..."
     rm -rf /tmp/*
     # Remover arquivos de log antigos
-    "Removendo logs antigos..."
+    echo "Removendo logs antigos..."
     find /var/log -type f -name "*.log" -mtime +30 -exec rm {} \;  # Remove arquivos .log com mais de 30 dias
     # Mostrar espaço em disco após limpeza
-    "Espaço em disco após limpeza:"
+    echo "Espaço em disco após limpeza:"
     check_disk_space
     # Optionally, you may desfragmentar (not needed for ext4 generally)
-    "Você deseja desfragmentar o sistema de arquivos? (s/n)"
+    echo "Você deseja desfragmentar o sistema de arquivos? (s/n)"
     read answer
     if [[ "$answer" == "s" || "$answer" == "S" ]]; then
         e4defrag /
     fi
     e4defrag -c /
+    echo "Zerando espaço Livre do disco"
+    trap 'rm -f /zero.img' EXIT 
+    dd if=/dev/zero of=/zero.img bs=1M 2>/dev/null ; rm /zero.img
+    echo "Desfragmentando area livre do disco"
     fstrim -v / #desfragmentar are livre
-    # Optimize-VHD -Path "H:\vmteste\vmllinuxdx-ssh-web_db11.8.vhdx" -Mode Full
     echo "Rotina de otimização concluída."
+    echo "Use o powershell para compactar o VHDX"
+    echo 'Optimize-VHD -Path "H:\vmteste\vmllinuxdx-ssh-web_db11.8.vhdx" -Mode Full'
 }
 function converterbase64(){
     apt update && apt install imagemagick -y
