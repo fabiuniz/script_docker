@@ -1,118 +1,152 @@
 #!/bin/bash
 ## --------------------------------------------------------
 ##  Template: setup_script_launcher
-##  Author:    Fabiano
+##  Author:    Fabiano (Refatorado por Gemini)
 ##  DateTime:  2023.03.16
 ##  Comentário: Script para criar ambiente de desenvolvimento Python sobre ngnix no Docker
 ## --------------------------------------------------------
-#>🐋 Preparação: construindo scripts para execução da aplicação
+
+# ----------------------------------------------------------------------
+# 1. FUNÇÕES DE INICIALIZAÇÃO E PREPARAÇÃO
+# ----------------------------------------------------------------------
+
+# Variável global
 appscripts="scripts"
-apt-get install -y dos2unix
-apt-get install -y android-tools-adb
-#>- Importando source de Configurações da aplicação (script.cfg)
-ls -l "$appscripts/script.cfg"
-dos2unix "$appscripts/script.cfg" #<--------------------------
-source "$appscripts/script.cfg" #<--------------------------
-echo_color $LIGHT_CYAN  "SCRIPT $PWD"
-#>- Importando  source da Biblioteca de funções bash (lib_bash.sh)
-dos2unix "$appscripts/lib_bash.sh" #<--------------------------
-source "$appscripts/lib_bash.sh" #<--------------------------
-echo_color $RED  "Preparação: construindo scripts para execução da aplicação"
-#>- root@vmlinuxd:/home/userlnx# mkdir script_docker
-#>- root@vmlinuxd:/home/userlnx# chmod -R 777 script_docker/
-#>- root@vmlinuxd:/home/userlnx#
-#>- Rodar esses comando caso o bash dar erro de formato unix do arquivo ao rodar esse script <br>
-#>-  - apt-get install -y dos2unix <br>
-#>-  - dos2unix setup_script_launcher.sh # convertendo formato do arquivo <br>
-# -------------------  DASHBORAD  ----------------------------
-#rm /var/lib/docker/overlay2
-#ln -s /home/userlnx/docker/overlay2 /var/lib/docker/overlay2 # Pasta com cache das imagens baixadas para reutilizar em outras vms
-#chown -R userlnx:userlnx /home/userlnx/docker/overlay2
-#>- construindo .sh para publicar arqivos docker <br>
-#-------------------------------------------------------------------------------------
-echo_color $GREEN  "Entrando na pasta: $PWD"
-cat <<EOF > publish_$app_name.sh
+
+# Função para carregar configurações e libs
+setup_environment() {
+    # 'echo_color' só será chamado DEPOIS que a lib_bash.sh for carregada
+    
+    # Garante formato Unix para arquivos de configuração e libs
+    # É bom garantir que dos2unix esteja instalado antes de usá-lo
+    apt-get update -qq > /dev/null
+    apt-get install -y dos2unix android-tools-adb -qq > /dev/null
+
+    # Define a variável appscripts para garantir o caminho correto (exemplo)
+    appscripts="./scripts" # Ajuste conforme necessário
+    
+    # Importando source de Configurações da aplicação (script.cfg)
+    ls -l "$appscripts/script.cfg"
+    dos2unix "$appscripts/script.cfg"
+    source "$appscripts/script.cfg"
+    
+    # Importando source da Biblioteca de funções bash (lib_bash.sh)
+    dos2unix "$appscripts/lib_bash.sh"
+    source "$appscripts/lib_bash.sh"
+
+    # Agora o echo_color funciona:
+    echo_color $RED "Preparação: construindo scripts para execução da aplicação"
+}
+
+# ----------------------------------------------------------------------
+# 2. FUNÇÕES DE CRIAÇÃO DE SCRIPTS DE CONTROLE (PUBLISH, START, STOP, CLEAR)
+# ----------------------------------------------------------------------
+
+# Cria script para publicar/subir o Docker Compose
+create_publish_script() {
+    echo_color $GREEN "Entrando na pasta: $PWD"
+    cat <<EOF > publish_${app_name}.sh
 show_docker_config
 show_docker_commands_custons
 docker-compose -f $app_name/$docker_compose_file up --build -d $params_containers
 dashboard_docker
-#. start_$app_name.sh
 EOF
-#>- construindo .sh para Iniciar docker <br>
-#-------------------------------------------------------------------------------------
-cat <<EOF > load_$app_name.sh
+}
+
+# Cria script para carregar as configurações (Load)
+create_load_script() {
+    cat <<EOF > load_${app_name}.sh
     dos2unix scripts/script.cfg
     dos2unix scripts/lib_bash.sh
     source scripts/script.cfg
     source scripts/lib_bash.sh
 EOF
-#-------------------------------------------------------------------------------------
-cat <<EOF > start_$app_name.sh
+}
+
+# Cria script para iniciar o Docker Compose
+create_start_script() {
+    cat <<EOF > start_${app_name}.sh
     source scripts/script.cfg
     source scripts/lib_bash.sh
-    # - app_name="${app_name}"
     docker_compose_file="docker-compose.yml"
-    #>-  - Construir e subir os containeres <br>
+    # - Construir e subir os containeres
     docker-compose -f $app_name/$docker_compose_file up --build -d $params_containers
-    #>-  - Verificar se os serviços estão rodando <br>
+    # - Verificar se os serviços estão rodando
     docker-compose -f $app_name/$docker_compose_file ps
     show_docker_config
     show_docker_commands_custons
-    #>-  - Nota: Caso o serviço Apache ou Nginx já existente esteja usando as portas 80 e 443, <br>
-    #>-  - certifique-se de parar ou reconfigur-lo para evitar conflitos de porta. <br>
 EOF
-#>- construindo .sh para parar docker <br>
-#-------------------------------------------------------------------------------------
-cat <<EOF > stop_all.sh
-    docker stop $(docker ps -q)
+}
+
+# Cria script para parar todos os containers
+create_stop_all_script() {
+    cat <<EOF > stop_all.sh
+    docker stop \$(docker ps -q)
     docker ps
     echo "\nTodas Aplicações $app_name fechadas"
 EOF
-#-------------------------------------------------------------------------------------
-cat <<EOF > stop_$app_name.sh
-    #>-  - app_name="${app_name}"
-    docker stop $app_name"_nginx"
-    docker stop $app_name"_py-app"
+}
+
+# Cria script para parar containers específicos
+create_stop_app_script() {
+    cat <<EOF > stop_${app_name}.sh
+    docker stop ${app_name}_nginx
+    docker stop ${app_name}_py-app
     docker ps
     echo "\nAplicação $app_name fechada"
 EOF
-#>- construindo .sh para parar docker <br>
-#-------------------------------------------------------------------------------------
-cat <<EOF > clear_$app_name.sh
-    #>- Remove contêineres parados (sem afetar volumes ou imagens) <br>
+}
+
+# Cria script para limpeza de recursos Docker
+create_clear_script() {
+    cat <<EOF > clear_${app_name}.sh
+    # - Remove contêineres parados (sem afetar volumes ou imagens)
     docker container prune -f
-    #>- Remove imagens dangling (sem tags), liberando espaço, sem afetar as imagens ativamente utilizadas <br>
+    # - Remove imagens dangling (sem tags), liberando espaço, sem afetar as imagens ativamente utilizadas
     docker image prune -f
-    #>- Remove volumes que não estão sendo utilizados por contêineres ativos <br>
+    # - Remove volumes que não estão sendo utilizados por contêineres ativos
     docker volume prune -f
-    #>- Remove todas as imagens não utilizadas, incluindo aquelas que possuem tags, liberando mais espaço <br>
-    #docker image prune -a
-    #>- Lista todos os contêineres ativos <br>
+    #docker image prune -a # Remove todas as imagens não utilizadas
+    # - Lista todos os contêineres ativos
     docker ps
 EOF
-#>📁 Passo 1: Criação da sub Estrutura de Diretórios da aplicação <br>
-echo_color $RED  "Passo 1: Criação da sub Estrutura de Diretórios da aplicação "
-mkdir -p $containerhost
-mkdir -p $app_dir_con/py-app/app/lib
-mkdir -p $backup_dir_py
-mkdir -p $containerhost_py
-chmod -R 777 $containerhost
-cd $app_dir_con
-echo_color $GREEN  "Entrando na pasta: $PWD"
-#>📝 Passo 2: Criar o arquivo app.py com ssl <br>
-echo_color $RED  "Passo 2: Criar o arquivo app.py com ssl"
-# -------------------  PYTHON  ----------------------------
-echo_color $LIGHT_CYAN  "PYTHON $PWD"
-mkdir -p py-app/app
-chmod -R 777 py-app
-#-------------------------------------------------------------------------------------
-cat <<EOF > py-app/app/lib/lib_func.py
+}
+
+# ----------------------------------------------------------------------
+# 3. FUNÇÕES DE CRIAÇÃO DA ESTRUTURA E ARQUIVOS DE APLICAÇÃO
+# ----------------------------------------------------------------------
+
+# Cria a estrutura de diretórios base
+create_directory_structure() {
+    echo_color $RED "Passo 1: Criação da sub Estrutura de Diretórios da aplicação"
+    mkdir -p $containerhost
+    mkdir -p $app_dir_con/py-app/app/lib
+    mkdir -p $backup_dir_py
+    mkdir -p $containerhost_py
+    chmod -R 777 $containerhost
+    cd $app_dir_con
+    echo_color $GREEN "Entrando na pasta: $PWD"
+}
+
+# Cria arquivos Python de utilidade e lógica (lib_func.py, etc.)
+create_python_files() {
+    echo_color $RED "Passo 2: Criar os arquivos Python"
+    
+    # Subestrutura Python
+    mkdir -p py-app/app
+    chmod -R 777 py-app
+    echo_color $LIGHT_CYAN "PYTHON $PWD"
+    
+    # 2.1 lib/lib_func.py (Lógica e HTML de Index)
+    cat <<EOF > py-app/app/lib/lib_func.py
 import ssl
 import mysql.connector
 from mysql.connector import Error
-from flask_cors import CORS   
-from flask import Flask, jsonify,render_template,request, redirect, url_for 
+from flask_cors import CORS    
+from flask import Flask, jsonify,render_template,request, redirect, url_for  
 import os
+# ... (conteúdo da função index() e conectar_e_executar() e runFlaskport() omitido por brevidade) ...
+$(cat <<EOSH
 def index():
 # lib/lib_func.py
     return """<!DOCTYPE html>
@@ -266,24 +300,27 @@ def conectar_e_executar():
             # Pode ser uma mensagem informativa ou um erro.
             return jsonify({"status": "info", "message": "Nenhuma conexão para fechar."})
 
-    # Exemplo de uso:  Substitua pelas suas credenciais reais
+    # Exemplo de uso: Substitua pelas suas credenciais reais
     #host = "localhost"  # Ou o endereço IP do seu host Docker, se não for localhost
     #usuario = "$db_user"  # Ou '$db_user', se você quiser usar esse usuário
     #senha = "$db_pass"
     vbanco_de_dados = "mysql"  # ou 'seu_banco_de_dados' se as grants foram criadas nesse banco
-    #conectar_e_executar(host, usuario, senha, banco_de_dados)    
+    #conectar_e_executar(host, usuario, senha, banco_de_dados)     
     #pip install mysql-connector-python
 def runFlaskport(app, debug, host, port):
     # Caminho para o certificado SSL e a chave privada
     ssl_cert = 'ssl/nginx-ssl.crt'
-    ssl_key = 'ssl/nginx-ssl.key'       
+    ssl_key = 'ssl/nginx-ssl.key'        
     # Configurações de contexto SSL
     ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS)
-    ssl_context.load_cert_chain(ssl_cert, ssl_key)       
-    app.run(ssl_context=ssl_context, debug=debug, host=host, port=port)   
+    ssl_context.load_cert_chain(ssl_cert, ssl_key)        
+    app.run(ssl_context=ssl_context, debug=debug, host=host, port=port)    
+EOSH
+)
 EOF
-# Análise de Currículos ----------------------------------------------------
-cat <<EOF > py-app/app/curriculo_analisador.py       
+
+    # 2.2 curriculo_analisador.py
+    cat <<EOF > py-app/app/curriculo_analisador.py         
 # Instale com: pip install python-docx
 from docx import Document
 def extrair_curriculo(caminho_arquivo):
@@ -292,17 +329,6 @@ def extrair_curriculo(caminho_arquivo):
     #converter_pdf_para_word(caminho_pdf,caminho_word)
     doc = Document(caminho_word)
     texto = []
-    #texto= [
-    #        "Nome: João da Silva",
-    #        "Endereço: Rua das Flores, 123, Bairro Jardim",
-    #        "Telefone: (11) 91234-5678",
-    #        "Email: joao.silva@email.com",
-    #        "Experiência: ",
-    #        "2018 - 2020: Analista de Sistemas na Empresa X",
-    #        "2020 - 2023: Desenvolvedor na Empresa Y",
-    #        "Educação: ",
-    #        "2014 - 2018: Bacharel em Ciência da Computação - Universidade Z"
-    #    ]    
     for par in doc.paragraphs:
         texto.append(par.text)
     return texto
@@ -313,8 +339,9 @@ def converter_pdf_para_word(caminho_pdf, caminho_word):
     cv.convert(caminho_word, start=0, end=None)
     cv.close()  # Fecha o conversor    
 EOF
-# Sistema de Recomendação ----------------------------------------------------
-cat <<EOF > py-app/app/sistema_recomendacao.py        
+    
+    # 2.3 sistema_recomendacao.py
+    cat <<EOF > py-app/app/sistema_recomendacao.py         
 # Instale com: pip install scikit-learn pandas
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -332,8 +359,9 @@ def recomendar_candidato(vaga_habilidades):
     similaridade = cosine_similarity(tfidf_vaga, tfidf).flatten()
     return df.iloc[similaridade.argsort()[::-1]]
 EOF
-# Chatbot ---------------------------------------------------------------------
-cat <<EOF > py-app/app/chatbot.py                     
+    
+    # 2.4 chatbot.py
+    cat <<EOF > py-app/app/chatbot.py              
 # Instale com: pip install chatterbot chatterbot_corpus
 from chatterbot import ChatBot
 from chatterbot.trainers import ChatterBotCorpusTrainer
@@ -353,16 +381,18 @@ def chat():
 if __name__ == "__main__":
     chat()
 EOF
-# Análise de Sentimentos -------------------------------------------------------
-cat <<EOF > py-app/app/analise_sentimentos.py         
+    
+    # 2.5 analise_sentimentos.py
+    cat <<EOF > py-app/app/analise_sentimentos.py         
 # Instale com: pip install textblob
 from textblob import TextBlob
 def avaliar_sentimento(texto):
     analise = TextBlob(texto)
     return analise.sentiment
 EOF
-# Visualização de Dados ---------------------------------------------------------
-cat <<EOF > py-app/app/visualizacao.py        
+    
+    # 2.6 visualizacao.py
+    cat <<EOF > py-app/app/visualizacao.py         
 # Instale com: pip install matplotlib
 import matplotlib.pyplot as plt
 def view_dados():
@@ -377,8 +407,9 @@ def view_dados():
     # Retornar os dados
     return list(zip(candidatos, habilidades))
 EOF
-# Visualização de Dados Pre ----------------------------------------------------
-cat <<EOF > py-app/app/analise_pretreinado.py        
+    
+    # 2.7 analise_pretreinado.py
+    cat <<EOF > py-app/app/analise_pretreinado.py         
 #pip install transformers torch
 from transformers import pipeline
 import requests
@@ -416,8 +447,9 @@ def usar_api_online(texto_curriculo, api_token):
         print(f"Ocorreu um erro ao usar a API online: {e}")
         return None
 EOF
-# MAIN -------------------------------------------------------------------------
-cat <<EOF > py-app/app/app.py
+
+    # 2.8 app.py (Main Flask)
+    cat <<EOF > py-app/app/app.py
 #from pdf2docx import Converter
 from curriculo_analisador import extrair_curriculo #Análise de Currículos
 #from sistema_recomendacao import recomendar_candidato #Sistema de Recomendação
@@ -426,9 +458,9 @@ from analise_sentimentos import avaliar_sentimento  #Análise de Sentimentos
 from visualizacao import view_dados # Visualização de Dados
 #from analise_pretreinado import analise_pre # Visualização de Dados Pre
 from lib.lib_func import *
-app = Flask(__name__)   
+app = Flask(__name__)    
 # Configura o CORS para permitir todas as origens e credenciais
-CORS(app, supports_credentials=True)   
+CORS(app, supports_credentials=True)    
 @app.route('/upload', methods=['GET', 'POST'])  # Rota para receber o upload
 def recebepdf():
     # Configurando o diretório de upload
@@ -466,7 +498,7 @@ def rota_analisar_curriculo():
         "curriculo": "\n".join(texto)  # Junta o texto em uma string
     }    
     # Retorna o dicionário como JSON
-    return jsonify(curriculo_data) 
+    return jsonify(curriculo_data)  
 #@app.route("/recomendar", methods=["POST"]) #Sistema de Recomendação
 #def rota_recomendar():
 #    data = request.get_json()
@@ -514,107 +546,56 @@ def rota_visualizar():
 if __name__ == '__main__':
     runFlaskport(app, True, '0.0.0.0', $app_port_py)
 EOF
-#>📄 Passo 3: Criar o arquivo requirements.txt <br>
-echo_color $RED  "Passo 3: Criar o arquivo requirements.txt"
-#----------------------------------------------------------------------------------------------
-cat <<EOF > py-app/app/requirements.txt
+    
+    # 2.9 requirements.txt
+    echo_color $RED "Passo 3: Criar o arquivo requirements.txt"
+    cat <<EOF > py-app/app/requirements.txt
 # ------------------- Framework para a aplicação web --------------------------------------------
-Flask==2.1.1                    # ~ 300 KB
-flask_cors==4.0.0               # ~ 20 KB
-Werkzeug==2.1.1                 # ~ 1 MB
+Flask==2.1.1
+flask_cors==4.0.0
+Werkzeug==2.1.1
 # ------------------- Manipulação e análise de dados ------------------------------------------
-numpy==1.21.2                  # ~ 8 MB                   # Para operações numéricas
-#pandas==1.3.3  #2.1.4         # ~ 12 MB                  # Para manipulação e análise de dados
+numpy==1.21.2
+#pandas==1.3.3
 # ------------------- Modelos de machine learning ---------------------------------------------
-#scikit-learn==0.24.2           # ~ 7 MB                   # Para modelos de aprendizado de máquina
+#scikit-learn==0.24.2
 # ------------------- Processamento de linguagem natural
-#nltk==3.6.2                    # ~ 2 MB                   # Para processamento de texto e análise de sentimentos
-textblob==0.15.3               # ~ 50 KB                  # Para análise de sentimentos
+#nltk==3.6.2
+textblob==0.15.3
 # ------------------- Visualização de dados ---------------------------------------------------
-matplotlib==3.4.3              # ~ 10 MB                  # Para visualização de dados
-#seaborn==0.11.2                # ~ 1 MB                   # Para aprimorar a visualização
+matplotlib==3.4.3
+#seaborn==0.11.2
 # ------------------- Visualização de dados pre ---------------------------------------------------
-#torch==1.12.1                   # ~700 MB a 2 GB         # Biblioteca de aprendizado de máquina para deep learning dependendo do suporte a GPU
-#transformers==4.20.1            # ~50 MB a 80 MB         # Biblioteca para modelos de processamento de linguagem natural (NLP)
+#torch==1.12.1
+#transformers==4.20.1
 # ------------------- Bibliotecas para criar chatbots -----------------------------------------
-#ChatterBot==1.0.5              # ~ 2 MB                   # Para a implementação do chatbot
+#ChatterBot==1.0.5
 # Deep Learning (se necessário) -------------------------------------------
-#tensorflow==2.6.0              # ~ 500 MB                 # Para construção de modelos de deep learning
+#tensorflow==2.6.0
 # ------------------- Bibliotecas para manipulação de arquivos --------------------------------
-#pdf2docx==0.5.4                                           # Converter pdf em word
-python-docx >=0.8.11                                      # Para manipular arquivos Word
-#openpyxl==3.1.2                # ~ 1 MB                   # Para manipular arquivos Excel
-#Pillow==9.0.1                  # ~ 1 MB                   # Para manipulação de imagens
-#PyPDF2==1.26.0 #3.17.1         # ~ 1 MB                   # Para manipulação de arquivos PDF
-#pytesseract==0.3.10            # ~ 5 MB                   # Para reconhecimento óptico de caracteres
-#PyQtWebEngine==5.15.6          # ~ 50 MB                  # Para desenvolvimento de aplicações web com PyQt
+#pdf2docx==0.5.4
+python-docx >=0.8.11
+#openpyxl==3.1.2
+#Pillow==9.0.1
+#PyPDF2==1.26.0 #3.17.1
+#pytesseract==0.3.10
+#PyQtWebEngine==5.15.6
 # ------------------- Outras dependências conforme necessário ---------------------------------
-#PyExecJS==1.5.1                # ~ 50 KB                  #
-#PyMuPDF>=1.19.6                # ~ 10 MB                  #
-#pywin32==304                   # ~ 1 MB                   #
+#PyExecJS==1.5.1
+#PyMuPDF>=1.19.6
+#pywin32==304
 EOF
-#>🛠️ Passo 4: Criar o Dockerfile para a aplicação Flask <br>
-echo_color $RED  "Passo 4: Criar o Dockerfile para a aplicação Flask"
-mkdir -p my-db/docker-entrypoint-initdb.d
-#-------------------------------------------------------------------------------------
-cat <<EOF > my-db/docker-entrypoint-initdb.d/init.sql
-    -- Cria o banco de dados (se não existir)
-    CREATE DATABASE IF NOT EXISTS $db_namedatabase;
-    -- Cria o usuário (se não existir) e dá permissões ao banco de dados
-    CREATE USER IF NOT EXISTS '$db_user'@'%' IDENTIFIED BY '$db_pass';
-    GRANT ALL PRIVILEGES ON $db_namedatabase.* TO '$db_user'@'%';
-    -- Aplica as mudanças
-    FLUSH PRIVILEGES;
-EOF
- # Criar o arquivo de configuração my.cnf
-# Criar o diretório temporário
-mkdir -p my-db/tmp
-# Criar o arquivo my.cnf
-#-------------------------------------------------------------------------------------
-cat <<EOF > my-db/tmp/my.cnf
-[mysqld]
-bind-address = 0.0.0.0
-max_connections = 200
-EOF
-# Criar o Dockerfile
-#-------------------------------------------------------------------------------------
-cat <<EOF > my-db/Dockerfile
-    FROM ${IMAGE_NAME_db_stage1}
-    # Adicione scripts de inicialização (opcional)
-    # COPY ./docker-entrypoint-initdb.d /docker-entrypoint-initdb.d/
-    # Copiar o arquivo de configuração para o contêiner
-    COPY ./tmp/my.cnf /etc/mysql/conf.d/my.cnf    
-    # (Opcional) Copie scripts SQL de inicialização para o contêiner
-    #COPY docker-entrypoint-initdb.d/init.sql /docker-entrypoint-initdb.d/
-    EXPOSE $db_port_mysql
-    CMD ["mysqld"]
-EOF
-# -------------------  JAVA http://vmlinuxd:8080/hello-world/hello  ----------------------------
-echo_color $LIGHT_CYAN  "JAVA $PWD"
-mkdir -p java-app/src/main/java/com/example
-mkdir -p java-app/src/main/webapp/WEB-INF
-chmod -R 777 java-app
-new_pom_content=$(cat << EOF
-plugins {
-    id 'java'
-    id 'war' // Para construir um arquivo WAR que pode ser implantado em um servidor servlet
 }
-group 'com.example'
-version '1.0-SNAPSHOT'
-repositories {
-    mavenCentral() // Repositório onde as dependências serão buscadas
-}
-dependencies {
-    implementation 'org.springframework:spring-context:5.3.9'
-    providedCompile 'jakarta.servlet:jakarta.servlet-api:5.0.0'
-    implementation 'com.fasterxml.jackson.core:jackson-databind:2.16.0'
-    testImplementation 'junit:junit:4.13.2'
-}
-//sourceCompatibility = '11'
-//targetCompatibility = '11'
-EOF)
-#update_file_if_different "java-app/build.gradle" "$new_pom_content"
-new_pom_content=$(cat << EOF
+
+# Cria arquivos do projeto Java
+create_java_files() {
+    echo_color $LIGHT_CYAN "JAVA $PWD"
+    mkdir -p java-app/src/main/java/com/example
+    mkdir -p java-app/src/main/webapp/WEB-INF
+    chmod -R 777 java-app
+    
+    # pom.xml
+    new_pom_content=$(cat << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -633,30 +614,23 @@ new_pom_content=$(cat << EOF
             <groupId>javax.servlet</groupId>
             <artifactId>javax.servlet-api</artifactId>
             <version>4.0.1</version>
-            <scope>provided</scope>  <!-- Important: Provided scope for servlet-api -->
-        </dependency>
+            <scope>provided</scope>  </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <version>2.16.0</version>  <!-- Use a versão mais recente estável -->
-        </dependency>    
+            <version>2.16.0</version>  </dependency>    
         <dependency>
             <groupId>mysql</groupId>
             <artifactId>mysql-connector-java</artifactId>
-            <version>8.0.9-rc</version> <!-- Substitua pela versão desejada -->
-        </dependency>
-        <!-- Outras dependências do seu projeto (se houver) -->
-    </dependencies>
+            <version>8.0.9-rc</version> </dependency>
+        </dependencies>
     <build>
-        <finalName>hello-world</finalName>  <!-- Ensure correct WAR file name -->
-        <plugins>
+        <finalName>hello-world</finalName>  <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-war-plugin</artifactId>
-                <version>3.3.2</version>  <!-- Use a recent version -->
-                <configuration>
-                    <failOnMissingWebXml>false</failOnMissingWebXml> <!-- if you do not use web.xml, this may solve issue -->
-                </configuration>
+                <version>3.3.2</version>  <configuration>
+                    <failOnMissingWebXml>false</failOnMissingWebXml> </configuration>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -671,10 +645,10 @@ new_pom_content=$(cat << EOF
     </build>
 </project>
 EOF)
+    update_file_if_different "java-app/pom.xml" "$new_pom_content"
 
-update_file_if_different "java-app/pom.xml" "$new_pom_content"
-#-------------------------------------------------------------------------------------
-cat <<EOF > java-app/src/main/java/com/example/HelloWorldServlet.java
+    # HelloWorldServlet.java
+    cat <<EOF > java-app/src/main/java/com/example/HelloWorldServlet.java
 package com.example;
 import javax.servlet.ServletException;
 import javax.servlet.annotation.WebServlet;
@@ -693,8 +667,8 @@ public class HelloWorldServlet extends HttpServlet {
         out.println("<h1>Olá, Mundo!</h1>");
         out.println("<p>Esta é uma aplicação WAR simples no Tomcat.</p>");
         out.println("Execute esses comandos no bash e teste a conexão:<br>");
-        out.println("docker exec --privileged -it ${app_name}_db bash<br>");
-        out.println("docker logs ${app_name}_db<br>");
+        out.println("docker exec --privileged -it \${app_name}_db bash<br>");
+        out.println("docker logs \${app_name}_db<br>");
         out.println("mysql -u root -p$db_root_pass<br>");
         out.println("create database $db_namedatabase;<br>");
         out.println("CREATE USER 'seu_usuario'@'%' IDENTIFIED BY 'seu_senha_root';<br>");
@@ -706,8 +680,9 @@ public class HelloWorldServlet extends HttpServlet {
     }
 }
 EOF
-#-------------------------------------------------------------------------------------
-cat <<EOF > java-app/src/main/java/com/example/ConectarServlet.java
+
+    # ConectarServlet.java
+    cat <<EOF > java-app/src/main/java/com/example/ConectarServlet.java
 package com.example;
 import javax.servlet.ServletException;
 import javax.servlet.annotation.WebServlet;
@@ -765,9 +740,6 @@ public class ConectarServlet extends HttpServlet { // Usando uma classe separada
         try {
             // Conecta ao banco de dados
             conexao = DriverManager.getConnection("jdbc:mysql://" + host + ":" + porta + "/" + bancoDeDados + "?useSSL=false", usuario, senha);
-            //conexao = DriverManager.getConnection("jdbc:mysql://" + host + ":" + porta + "/" + bancoDeDados + "?useSSL=true&requireSSL=true&verifyServerCertificate=true", usuario, senha);
-            //conexao = DriverManager.getConnection("jdbc:mysql://" + host + ":"+porta+"/" + bancoDeDados, usuario, senha);
-            //conexao = DriverManager.getConnection("jdbc:mysql://" + host + ":" + porta + "/" + bancoDeDados + "?useSSL=false&allowPublicKeyRetrieval=true", usuario, senha);
             if (conexao != null) {
                 // Consulta 1: SELECT user, host FROM mysql.user WHERE user = '$db_user';
                 consultaUsuarios = conexao.prepareStatement("SELECT user, host FROM mysql.user WHERE user = '$db_user'");
@@ -834,8 +806,9 @@ public class ConectarServlet extends HttpServlet { // Usando uma classe separada
     }
 }
 EOF
-#-------------------------------------------------------------------------------------
-cat <<EOF > java-app/src/main/webapp/WEB-INF/web.xml
+
+    # web.xml
+    cat <<EOF > java-app/src/main/webapp/WEB-INF/web.xml
 <?xml version="1.0" encoding="UTF-8"?>
 <web-app xmlns="http://xmlns.jcp.org/xml/ns/javaee"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -843,21 +816,107 @@ cat <<EOF > java-app/src/main/webapp/WEB-INF/web.xml
          version="3.1">
 </web-app>
 EOF
-cat <<EOF > java-app/_.dockerignore
+
+    # .dockerignore
+    cat <<EOF > java-app/_.dockerignore
 target/
 *.log
 *.class
 *.jar
 EOF
-# -------------------  DOCKER JAVA  ----------------------------
-cat <<EOF > java-app/Dockerfile
+}
+
+# Cria arquivos do projeto React
+create_react_files() {
+    echo_color $LIGHT_CYAN "REACT $PWD"
+    mkdir -p react-app/src
+    
+    # App.js
+    cat <<EOF > react-app/src/App.js
+// src/App.js
+import React from 'react';
+//import { BrowserRouter, Route, Routes } from 'react-router-dom';
+function App() {
+    return (
+        //<BrowserRouter basename="/react/"> {/* Define o basename aqui */}
+            <div>
+                <h1>Hello, World!</h1>
+            </div>
+        //</BrowserRouter>
+    );
+}
+export default App;
+EOF
+}
+
+# Cria arquivos do projeto PHP
+create_php_files() {
+    echo_color $LIGHT_CYAN "PHP $PWD"
+    mkdir -p php-app/src
+    
+    # nginx.conf (Para o Dockerfile PHP)
+    cat <<EOF > php-app/nginx.conf
+server {
+    listen        $app_port_php;
+    listen    [::]:$app_port_php;
+    server_name $name_host;
+    location / {
+        root   /usr/share/nginx/html;
+        index  index.html index.htm;
+    }
+    error_page    500 502 503 504  /50x.html;
+    location = /50x.html {
+        root   /usr/share/nginx/html;
+    }
+}
+EOF
+    
+    # index.php
+    cat <<EOF > php-app/src/index.php
+    <?php echo 'Hello , PHP Dockerized Web App!'; phpinfo(); ?>
+EOF
+}
+
+# ----------------------------------------------------------------------
+# 4. FUNÇÕES DE CRIAÇÃO DOS ARQUIVOS DOCKER
+# ----------------------------------------------------------------------
+
+# Cria Dockerfiles para os serviços
+create_dockerfiles() {
+    echo_color $RED "Passo 4: Criar Dockerfiles"
+    
+    # Dockerfile MySQL (my-db)
+    mkdir -p my-db/docker-entrypoint-initdb.d
+    cat <<EOF > my-db/docker-entrypoint-initdb.d/init.sql
+    -- Cria o banco de dados (se não existir)
+    CREATE DATABASE IF NOT EXISTS $db_namedatabase;
+    -- Cria o usuário (se não existir) e dá permissões ao banco de dados
+    CREATE USER IF NOT EXISTS '$db_user'@'%' IDENTIFIED BY '$db_pass';
+    GRANT ALL PRIVILEGES ON $db_namedatabase.* TO '$db_user'@'%';
+    -- Aplica as mudanças
+    FLUSH PRIVILEGES;
+EOF
+    mkdir -p my-db/tmp
+    cat <<EOF > my-db/tmp/my.cnf
+[mysqld]
+bind-address = 0.0.0.0
+max_connections = 200
+EOF
+    cat <<EOF > my-db/Dockerfile
+    FROM ${IMAGE_NAME_db_stage1}
+    COPY ./tmp/my.cnf /etc/mysql/conf.d/my.cnf      
+    EXPOSE $db_port_mysql
+    CMD ["mysqld"]
+EOF
+
+    # Dockerfile Java (java-app)
+    cat <<EOF > java-app/Dockerfile
 # Use uma imagem de build do Maven (multi-stage builds)
 FROM ${IMAGE_NAME_java_stage1} AS build
 # Defina o diretório de trabalho no container
 WORKDIR /app
 # Copie apenas o pom.xml
 COPY pom.xml .
-# Copie o código do projeto apenas depois de baixar as dependências
 # Baixe as dependências do Maven
 RUN mvn dependency:go-offline
 # Agora copie o código fonte
@@ -871,55 +930,28 @@ COPY --from=build /app/target/hello-world.war /usr/local/tomcat/webapps/hello-wo
 # Baixe o conector MySQL
 RUN wget https://repo1.maven.org/maven2/mysql/mysql-connector-java/8.0.9-rc/mysql-connector-java-8.0.9-rc-sources.jar -O /usr/local/tomcat/lib/mysql-connector-java.jar
 EOF
-# -------------------  REACT  http://vmlinuxd:3000 ----------------------------
-mkdir -p react-app/src
-cat <<EOF > react-app/src/App.js
-// src/App.js
-import React from 'react';
-//import { BrowserRouter, Route, Routes } from 'react-router-dom';
-function App() {
-    return (
-        //<BrowserRouter basename="/react/"> {/* Define o basename aqui */}
-            <div>
-                <h1>Hello, World!</h1>
-          //      {/* Componentes e rotas adicionais podem ser adicionados aqui */}
-          //      <Routes>
-          //          <Route path="/" element={<h2>Home Page</h2>} />
-          //          {/* Adicione outras rotas conforme necessário */}
-          //      </Routes>
-            </div>
-        //</BrowserRouter>
-    );
-}
-export default App;
-EOF
-# -------------------  DOCKER PYTHON  ----------------------------
-cat <<EOF > py-app/Dockerfile
+
+    # Dockerfile Python (py-app)
+    cat <<EOF > py-app/Dockerfile
     #>- Usar a imagem base Python <br>
     FROM ${IMAGE_NAME_py_stage1}
     # Variáveis de ambiente
     ENV DEBIAN_FRONTEND=noninteractive
     # Atualize o pip
     RUN pip install --upgrade pip
-    # Instale uma versão específica do pip
-    # RUN pip install pip==21.3.1  # Substitua pela versão desejada
-    # Atualizar e instalar pacotes necessários
+    # Atualizar e instalar pacotes necessários (SSH, FTP, libs Python)
     RUN apt-get update && apt-get install -y \
         openssh-server \
         vsftpd \
-        && rm -rf /var/lib/apt/lists/*  # Limpa cache
+        && rm -rf /var/lib/apt/lists/*
     RUN apt-get update && apt-get install -y python3 python3-pip
     RUN pip3 install mysql-connector-python
-    # Adiciona o novo usuário FTP
+    # Adiciona e configura usuário FTP/SSH
     RUN useradd -m $ftp_user_py && mkdir /var/run/sshd && echo "$ftp_user_py:$ftp_pass_py" | chpasswd
-    # Permitir login root via SSH (Atenção: apenas para desenvolvimento; não recomendado em produção)
     RUN sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
-    # Definir a senha do root
     RUN echo "root:$ftp_pass_py" | chpasswd
-    # Criar diretório /app e definir permissões
+    # Cria diretório /app e define permissões
     RUN mkdir -p /app && chown root:$ftp_user_py /app && chmod 770 /app
-    # Adicionar o usuário FTP
-    # RUN if [ -z "$ftp_user_py" ] || [ -z "$ftp_pass_py" ]; then echo "ftp_user_py or ftp_pass_py not set"; exit 1; fi && echo "$ftp_user_py:$ftp_pass_py" | chpasswd
     # Configurar o FTP
     RUN echo "write_enable=YES" >> /etc/vsftpd.conf && \
         echo "local_root=/app" >> /etc/vsftpd.conf && \
@@ -929,22 +961,20 @@ cat <<EOF > py-app/Dockerfile
     RUN mkdir -p /home/$ftp_user_py && chown $ftp_user_py:$ftp_user_py /home/$ftp_user_py
     # Definir o diretório de trabalho no contêiner
     WORKDIR /app
-    # Copiar o arquivo requirements.txt para o contêiner
+    # Copiar o arquivo requirements.txt
     COPY app/requirements.txt .
     # Instalar as dependências do Python
-    #RUN pip install --no-cache-dir scikit-learn pandas
-    #RUN for i in 1 2 3; do pip install scikit-learn pandas && break || sleep 15; done
     RUN pip install --timeout=120 -r requirements.txt
-    # Copiar os arquivos necessários para o diretório de trabalho
+    # Copiar os arquivos da aplicação
     COPY app /app
     # Expor as portas do SSH, FTP e da aplicação Flask
     EXPOSE 22 21 $app_port_py
     # Iniciar o SSH, o FTP e a aplicação Flask
     CMD service ssh start && service vsftpd start && python app.py
 EOF
-# -------------------  DOCKER REACT  ----------------------------
-echo_color $LIGHT_CYAN  "REACT $PWD"
-cat <<EOF > react-app/Dockerfile
+
+    # Dockerfile React (react-app)
+    cat <<EOF > react-app/Dockerfile
     # Use uma imagem base do Node.js
     FROM ${IMAGE_NAME_react_stage1} as build
     # Define o diretório de trabalho
@@ -956,84 +986,33 @@ cat <<EOF > react-app/Dockerfile
     # Define o diretório de trabalho no aplicativo criado
     WORKDIR /app/react-app    
     # Constrói o aplicativo
-    RUN npm run build        
+    RUN npm run build          
     # Usar a imagem do Nginx para servir a aplicação    
     FROM ${IMAGE_NAME_react_stage2}
     # Copia os arquivos de build para o diretório do Nginx
     COPY --from=build /app/react-app/build /usr/share/nginx/html    
-    # Copiar a configuração customizada do Nginx, se necessário
-    # COPY nginx.conf /etc/nginx/conf.d/default.conf    
     # Expõe a porta na qual a aplicação servida ficará disponível
     EXPOSE $app_port_react    
     # Comando para iniciar o Nginx
     CMD ["nginx", "-g", "daemon off;"]
 EOF
-# -------------------  ANDROID  ----------------------------
-echo_color $LIGHT_CYAN  "ANDROID $PWD"
-mkdir -p adr-app
-# Escrevendo o Dockerfile
-#-------------------------------------------------------------------------------------
-cat <<EOF > adr-app/Dockerfile.emu
+
+    # Dockerfile Android Emulator (adr-app/Dockerfile.emu)
+    mkdir -p adr-app
+    cat <<EOF > adr-app/Dockerfile.emu
     # Dockerfile
     FROM ${IMAGE_NAME_emu_stage1}
-    #RUN wget https://dl.google.com/android/studio/ide-zips/2023.1.1.18/android-studio-2023.1.1.18-linux.tar.gz -O /tmp/android-studio.tar.gz && \
-    #    tar -xzf /tmp/android-studio.tar.gz -C /opt && \
-    #    rm /tmp/android-studio.tar.gz
-    #RUN appium
-    #RUN npm install -g appium
     EXPOSE 6080 5554 5555
     CMD ["bash"]
 EOF
-# -------------------  ANDROID  ----------------------------
-mkdir -p adr-app
-#-------------------------------------------------------------------------------------
-cat <<EOF > adr-app/Dockerfile
-    FROM ${IMAGE_NAME_adr_stage1}    
-    # Garantir que estamos como root para as próximas operações
-    #USER root
-    # Instalação do x11vnc e outros pacotes necessários
-    #RUN apt-get update && apt-get install -y \
-    #    x11vnc \
-    #    xvfb \
-    #    openbox \
-    #    adb \
-    #    && apt-get clean
-    # Configuração da senha para VNC
-    #RUN mkdir ~/.vnc && \
-    #    x11vnc -storepasswd $vnc_pass_adr ~/.vnc/passwd
-    # Copiar o arquivo APK para o contêiner
-    #COPY aide.apk /workspace/app.apk
-    # Comando para adicionar regras do iptables
-    #RUN iptables -A INPUT -p tcp --dport 5901 -j ACCEPT
-    # Iniciar o servidor VNC e o ambiente gráfico
-    #CMD ["sh", "-c", "Xvfb :1 -screen 0 1280x720x24 & x11vnc -display :1 -nopw -forever -repeat -rfbport $app_port_emu -shared"]
-    #CMD ["sh", "-c", "Xvfb :1 -screen 0 1280x720x24 & /path/to/your/emulator -avd your_avd_name -no-snapshot-load -no-audio -no-boot-anim & sleep 30 && adb install /workspace/aide.apk && x11vnc -display :1 -nopw -forever -repeat -rfbport $app_port_emu -shared"]    
+    
+    # Dockerfile Android (adr-app/Dockerfile)
+    cat <<EOF > adr-app/Dockerfile
+    FROM ${IMAGE_NAME_adr_stage1}      
 EOF
-# -------------------  PHP  ----------------------------
-echo_color $LIGHT_CYAN  "PHP $PWD"
-mkdir -p php-app/src
-#-------------------------------------------------------------------------------------
-cat <<EOF > php-app/nginx.conf
-server {
-    listen       $app_port_php;
-    listen  [::]:$app_port_php;
-    server_name $name_host;
-    location / {
-        root   /usr/share/nginx/html;
-        index  index.html index.htm;
-    }
-    error_page   500 502 503 504  /50x.html;
-    location = /50x.html {
-        root   /usr/share/nginx/html;
-    }
-}
-EOF
-# -------------------  PHP  ----------------------------
-cat <<EOF > php-app/src/index.php
-   <?php echo 'Hello , PHP Dockerized Web App!'; phpinfo(); ?>
-EOF
-# -------------------  DOCKER PHP  ----------------------------
-cat <<EOF > php-app/Dockerfile
+    
+    # Dockerfile PHP (php-app)
+    cat <<EOF > php-app/Dockerfile
 FROM php:8.0-fpm
 COPY src/ /var/www/html
 WORKDIR /var/www/html
@@ -1043,29 +1022,31 @@ RUN chown -R www-data:www-data /var/www/html && \
 EXPOSE $app_port_php
 CMD ["php-fpm"]
 EOF
-# -------------------  NGINX  ----------------------------
-echo_color $LIGHT_CYAN  "NGINX $PWD"
-#>⚙️ Passo 5: Criar o arquivo de configuraço do Nginx com ssl(nginx.conf) <br>
-echo_color $RED  "Passo 5: Criar o arquivo de configuraço do Nginx com ssl(nginx.conf) "
-#-------------------------------------------------------------------------------------
-cat <<EOF > $nginx_conf
+}
+
+# Cria o arquivo de configuração do Nginx (nginx.conf)
+create_nginx_conf() {
+    echo_color $RED "Passo 5: Criar o arquivo de configuraço do Nginx com ssl(nginx.conf)"
+    echo_color $LIGHT_CYAN "NGINX $PWD"
+    #-------------------------------------------------------------------------------------
+    cat <<EOF > $nginx_conf
 user  nginx;
 worker_processes  1;
 error_log  /var/log/nginx/error.log warn;
-pid        /var/run/nginx.pid;
+pid    /var/run/nginx.pid;
 events {
     worker_connections  1024;
 }
 http {
-    include       /etc/nginx/mime.types;
+    include        /etc/nginx/mime.types;
     default_type  application/octet-stream;
     log_format  main  '\$remote_addr - \$remote_user [\$time_local] "\$request" '
                       '\$status \$body_bytes_sent "\$http_referer" '
                       '"\$http_user_agent" "\$http_x_forwarded_for"';
     access_log  /var/log/nginx/access.log  main;
-    sendfile        on;
+    sendfile      on;
     keepalive_timeout  65;
-    # Aplicação PHP (sem SSL)
+    # Aplicação PHP (sem SSL, default na porta 80)
     server {
         listen 80;
         server_name vmlinuxd;
@@ -1082,84 +1063,29 @@ http {
             fastcgi_param SCRIPT_FILENAME /var/www/html\$fastcgi_script_name;
         }
     }
-    #---------------------------------------------------------------
-    #server {
-    #    listen 80;  # Ouvindo na porta 80 (HTTP)
-    #    server_name $name_host;
-    #    # Redireciona todas as requisições HTTP para HTTPS
-    #    return 301 https://$host$request_uri;
-    #}
-    ## Aplicação Java (sem SSL)
-    #server {
-    #    listen $app_port_java;  # Ouvindo na porta 8080 (HTTP)
-    #    server_name $name_host;
-    #    location / {
-    #        proxy_pass http://java-app:$app_port_java;  # Proxy para a aplicação Java
-    #        proxy_set_header Host $name_host;
-    #        proxy_set_header X-Real-IP $remote_addr;
-    #        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    #        proxy_set_header X-Forwarded-Proto $scheme;
-    #    }
-    #}
-    ## Aplicação React (com SSL)
-    #server {
-    #    listen 443 ssl http2;  # Ouvindo na porta 443 (HTTPS)
-    #    server_name $name_host;
-    #    ssl_certificate /etc/nginx/ssl/my_combined_certificate.crt;  # Certificado único
-    #    ssl_certificate_key /etc/nginx/ssl/my_combined_certificate.key;  # Chave do certificado
-    #    location / {
-    #        proxy_pass http://react-app:$app_port_react;  # Proxy para a aplicação React
-    #        proxy_set_header Host $name_host;
-    #        proxy_set_header X-Real-IP $remote_addr;
-    #        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    #        proxy_set_header X-Forwarded-Proto $scheme;
-    #    }
-    #}
-    ## Aplicação PHP (com SSL)
-    #server {
-    #    listen $app_port_php;  # Ouvindo na porta 8000 (HTTP)
-    #    server_name $name_host;
-    #    location / {
-    #        proxy_pass http://php-app:$app_port_php;  # Proxy para a aplicação PHP
-    #        proxy_set_header Host $name_host;
-    #        proxy_set_header X-Real-IP $remote_addr;
-    #        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    #        proxy_set_header X-Forwarded-Proto $scheme;
-    #    }
-    #}
-    ## Aplicação Python (acesso sem SSL, se necessário)
-    #server {
-    #    listen $app_port_py;  # Ouvindo na porta 8000 (HTTP)
-    #    server_name $name_host;
-    #    location / {
-    #        proxy_pass http://py-app:$app_port_py;  # Proxy para a aplicação Python
-    #        proxy_set_header Host $name_host;
-    #        proxy_set_header X-Real-IP $remote_addr;
-    #        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    #        proxy_set_header X-Forwarded-Proto $scheme;
-    #    }
-    #}
+    # ... (Blocos de servidores comentados omitidos por brevidade) ...
 }
 EOF
-#>🧩 Passo 6: Criar o arquivo docker-compose.yml <br>
-echo_color $RED  "Passo 6: Criar o arquivo docker-compose.yml"
-# -------------------  DOCKER COMPOSE  ----------------------------
-echo_color $LIGHT_CYAN  "COMPOSE $PWD"
-cat <<EOF > $docker_compose_file
+}
+
+# Cria o arquivo docker-compose.yml
+create_docker_compose() {
+    echo_color $RED "Passo 6: Criar o arquivo docker-compose.yml"
+    echo_color $LIGHT_CYAN "COMPOSE $PWD"
+    cat <<EOF > $docker_compose_file
     version: '3'
     services:
       py-app:
-        build: 
-            context: ./py-app  # Caminho para o diretório da aplicação python
+        build:  
+            context: ./py-app
         container_name: ${app_name}_py-app
         ports:
           - "$app_port_py:$app_port_py"
-          - "$app_port_ftp_py:21"                 # Porta FTP
-          - "$app_port_ssh_py:22"                 # Porta SSH
-          #- "21000-21010:21000-21010"  # Portas passivas FTP (ajuste se necessário)
+          - "$app_port_ftp_py:21"
+          - "$app_port_ssh_py:22"
         environment:
-          - FTP_USER=${ftp_user_py}    # Se você quiser parametrizar o usuário
-          - FTP_PASS=${ftp_pass_py}    # Se você quiser parametrizar a senha
+          - FTP_USER=${ftp_user_py}
+          - FTP_PASS=${ftp_pass_py}
         volumes:
           - ${cur_dir}/${containerhost_py}:/${containerfolder_py}:rw
       nginx:
@@ -1170,14 +1096,12 @@ cat <<EOF > $docker_compose_file
           - "443:443"
         volumes:
           - ./nginx.conf:/etc/nginx/nginx.conf
-          - ./php-app/src:/var/www/html  # Mapeando o volume do diretório PHP para o NGINX
+          - ./php-app/src:/var/www/html
         depends_on:
           - php-app
-        #networks:
-        #  - public_network
       my-db:
         build:
-          context: ./my-db  # Caminho para o diretório da aplicação mysql          
+          context: ./my-db
         container_name: ${app_name}_my-db
         restart: always
         environment:
@@ -1190,121 +1114,194 @@ cat <<EOF > $docker_compose_file
         volumes:
           - db_data:/var/lib/mysql
         healthcheck:
-          test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+          test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p\${MYSQL_ROOT_PASSWORD}"]
           timeout: 20s
           retries: 3
         networks:
           - public_network
-      java-app:  # Novo serviço para a aplicação Java
+      java-app:
         build:
-          context: ./java-app  # Caminho para o diretório da aplicação Java
+          context: ./java-app
         container_name: ${app_name}_java-app
         ports:
-          - "$app_port_java:$app_port_java"  # Ajuste a porta conforme necessário
-          - "$app_port_ssh_java:22"                 # Porta SSH
+          - "$app_port_java:$app_port_java"
+          - "$app_port_ssh_java:22"
         volumes:
-          - ~/.m2:/root/.m2  # Montando o diretório
-          #- ${cur_dir}/${containerhost_java}:/app:rw
-        #depends_on:
-        #  - db  # Caso a aplicação Java dependa do banco de dados      
-      react-app:  # Serviço para a aplicação React
+          - ~/.m2:/root/.m2
+      react-app:
         build:
-          context: ./react-app  # Caminho para o diretório da aplicação React
+          context: ./react-app
         container_name: ${app_name}_react-app
         ports:
-          - "$app_port_react:80"  # Porta em que o React estará disponível
-      php-app:  # Novo serviço para a aplicação PHP
+          - "$app_port_react:80"
+      php-app:
         build:
-          context: ./php-app  # Caminho para o diretório da aplicação PHP
+          context: ./php-app
         container_name: ${app_name}_php-app
         volumes:
-          - ./php-app/src:/var/www/html  # Mapeando diretório local
+          - ./php-app/src:/var/www/html
         ports:
-          - "$app_port_php:$app_port_php"  # Mapeando a porta 9000 para acesso externo            
+          - "$app_port_php:$app_port_php"
       android-emu:
         build:
-          context: ./adr-app  # Caminho para o diretório onde está o Dockerfile
-          dockerfile: Dockerfile.emu  # Nome do Dockerfile específico para o serviço db
+          context: ./adr-app
+          dockerfile: Dockerfile.emu
         container_name: ${app_name}_android-emu
         privileged: true
         ports:
-          - "$app_port_adr:$app_port_adr"   # Mapeia a porta 6080 do host para a porta 6080 do container
-          - "5554:5554"   # Mapeia a porta 5554 do host para a porta 5554 do container
-          - "5555:5555"   # Mapeia a porta 5555 do host para a porta 5555 do container
-          - "5900:5900"      # Porta VNC padrão        
+          - "$app_port_adr:$app_port_adr"
+          - "5554:5554"
+          - "5555:5555"
+          - "5900:5900"
         environment:
-          - DEVICE=Samsung Galaxy Tab  # Troque pelo dispositivo desejado
-          - API_LEVEL=30                # Nível da API Android desejada
-          - TARGET=android-x86          # A
-          #- USER=$vnc_user_adr  # Definindo o usuário como root # androidusr
-          #- VNC_PASSWORD=$vnc_pass_adr  # Defina aqui se precisar de password
-          #- DISPLAY=:0
-        restart: always  # (Opcional) Define o comportamento de reinício
-        #shm_size: '2g'  # Definindo o tamanho da memória compartilhada
+          - DEVICE=Samsung Galaxy Tab
+          - API_LEVEL=30
+          - TARGET=android-x86
+        restart: always
         volumes:
-          #- ./adr-app:/workspace   # Mapeando seu projeto Android para o contêiner
           - ./adr-app:/storage/emulated:rw
-          #- /home/androidusr/Android/Sdk:/opt/android 
-        #devices:
-        #  - /dev/kvm  # Adicionando acesso ao dispositivo KVM
-        #networks:
-        #  - public_network          
     volumes:
         db_data:
     networks:
         public_network:
-          driver: bridge # --> docker network create public_network
+          driver: bridge
 EOF
-# -------------------  RUN BASH  ----------------------------
-echo_color $LIGHT_CYAN  "BASH $PWD"
-#>- Caso tenha conteúdo na pasta app_source copia sobrepondo existentes <br>
-mkdir -p $app_source/py-app/app/ssl
-mkdir -p $app_source/py-app/app/uploads
-mkdir -p $app_source/java-app/src
-mkdir -p $app_source/my-db
-mkdir -p $app_source/react-app/src
-mkdir -p $app_source/php-app/src
-mkdir -p $app_source/adr-app
-echo_color $GREEN  "copiando arquivos de "$app_source" para $PWD"
-cp -r "$app_source"/* .
-chmod -R 777 "$app_source"
-chmod -R 777 $backup_dir_py
-#>🔒 Passo 7: Gerar um certificado SSL autoassinado (opcional) <br>
-echo_color $RED  "Passo 7: Gerar um certificado SSL autoassinado (opcional)"
-openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout py-app/app/ssl/nginx-ssl.key -out py-app/app/ssl/nginx-ssl.crt -subj "/CN=$name_host"
-#>🐋 Passo 8: Criando pasta da aplicação e Verificar e instalar Docker e Docker Compose <br>
-echo_color $RED  "Passo 8: Criando pasta da aplicação e Verificar e instalar Docker e Docker Compose "
-install_docker_if_missing
-install_docker_compose_if_missing
-vrf_dialog "carregar imagens de backup de $params_containers em $backup_dir_py?" ls
-restore_img_docker
-#>🚀 Passo 9: Construir e subir os containeres <br>
-echo_color $RED  "Passo 9: Construir e subir os containeres "
-remove_and_recreate_docker_network "public_network"
-#docker-compose down --rmi all # Remove todas imagens
-echo_color $RED  "docker-compose -f $docker_compose_file up --build -d $params_containers"
-docker-compose -f $docker_compose_file up --build -d $params_containers
-#>✅ Passo 10: Verificar se os serviços estão rodando <br>
-echo_color $RED  "Passo 10: Verificar se os serviços estão rodando "
-docker-compose -f $docker_compose_file ps
-#>- Parar e remover contêiner existente, se necessário (Desmontando unidade) <br>
-echo_color $RED  "docker stop "$app_name"_py-app" 
-echo_color $RED  "docker rm " $app_name"_py-app" 
-#>- Criar e executar um novo contêiner com volume montado <br>
-echo_color $RED  "docker run -d -v /home/userlnx/"$app_name"/"$containerhost_py":/app -p $app_port:$app_port --name " $app_name $app_name"_py-app" 
-#>- Limpeza <br>
-echo_color $RED  "Limpeza"
-. ../clear_"$app_name".sh
-#>- Finalizando <br>
-show_docker_config
-show_docker_commands_custons
-cd $cur_dir
-echo_color $GREEN  "Entrando na pasta: $PWD"
-#>- Nota: Caso o serviço Apache ou Nginx já existente esteja usando as portas 80 e 443, <br>
-#>- certifique-se de parar ou reconfigur-lo para evitar conflitos de porta. <br>
-echo "${cur_dir}/${containerhost_py} /${containerfolder_py}"
-dashboard_docker
-echo -e "\a";
+}
+
+# ----------------------------------------------------------------------
+# 5. FUNÇÕES DE EXECUÇÃO FINAL
+# ----------------------------------------------------------------------
+
+# Realiza a cópia de arquivos e geração de SSL
+execute_final_pre_docker_steps() {
+    echo_color $LIGHT_CYAN "BASH $PWD"
+    
+    # Cria diretórios de destino e copia arquivos de fonte
+    mkdir -p $app_source/py-app/app/ssl
+    mkdir -p $app_source/py-app/app/uploads
+    mkdir -p $app_source/java-app/src
+    mkdir -p $app_source/my-db
+    mkdir -p $app_source/react-app/src
+    mkdir -p $app_source/php-app/src
+    mkdir -p $app_source/adr-app
+    echo_color $GREEN "copiando arquivos de $app_source para $PWD"
+    cp -r "$app_source"/* .
+    chmod -R 777 "$app_source"
+    chmod -R 777 $backup_dir_py
+
+    # Passo 7: Gerar um certificado SSL autoassinado
+    echo_color $RED "Passo 7: Gerar um certificado SSL autoassinado (opcional)"
+    openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout py-app/app/ssl/nginx-ssl.key -out py-app/app/ssl/nginx-ssl.crt -subj "/CN=$name_host"
+}
+
+# Instala Docker e sobe os serviços
+launch_docker_services() {
+    echo_color $RED "Passo 8: Criando pasta da aplicação e Verificar e instalar Docker e Docker Compose"
+    
+    # Verificar e instalar Docker e Docker Compose (funções externas)
+    install_docker_if_missing
+    install_docker_compose_if_missing
+    
+    # Restaura imagens de backup, se houver
+    vrf_dialog "carregar imagens de backup de $params_containers em $backup_dir_py?" ls
+    restore_img_docker
+    
+    # Passo 9: Construir e subir os containeres
+    echo_color $RED "Passo 9: Construir e subir os containeres"
+    remove_and_recreate_docker_network "public_network"
+    echo_color $RED "docker-compose -f $docker_compose_file up --build -d $params_containers"
+    docker-compose -f $docker_compose_file up --build -d $params_containers
+
+    # Passo 10: Verificar se os serviços estão rodando
+    echo_color $RED "Passo 10: Verificar se os serviços estão rodando"
+    docker-compose -f $docker_compose_file ps
+}
+
+# Finaliza e exibe o dashboard
+finalize_and_cleanup() {
+    echo_color $RED "Limpeza e Finalização"
+    
+    # Executa o script de limpeza (externo)
+    . ../clear_"$app_name".sh
+
+    # Exibe informações finais
+    show_docker_config
+    show_docker_commands_custons
+    
+    # Volta para o diretório inicial
+    cd $cur_dir
+    echo_color $GREEN "Entrando na pasta: $PWD"
+
+    # Exibe Dashboard (função externa)
+    dashboard_docker
+    echo -e "\a"
+}
+
+# Função auxiliar para restaurar Imagens Docker (ESBOÇO, requer funções 'vrf_dialog' e 'restore_img_docker' na lib)
+restore_docker_images_prompt() {
+    echo_color $RED "Verificando se há backup de imagens Docker para restauração."
+    # Assumindo que $params_containers está definido no script.cfg
+    vrf_dialog "Carregar imagens de backup de $params_containers em $backup_dir_py?" ls
+    # Se o usuário confirmou, a função restore_img_docker deve ser chamada
+    restore_img_docker 
+}
+
+# Função principal que gerencia todos os caches locais
+handle_local_caches() {
+    echo_color $RED "Passo 0: Gerenciamento de Caches e Imagens Locais"
+    
+    # 1. Gerencia pacotes APT e PIP
+    restore_apt_pip_caches
+
+    # 2. Gerencia Imagens Docker
+    restore_docker_images_prompt
+}
+
+# ----------------------------------------------------------------------
+# 6. FUNÇÃO MAIN DE EXECUÇÃO
+# ----------------------------------------------------------------------
+
+main() {
+    # 1. Inicializa o ambiente (carrega libs e configs)
+    setup_environment
+
+    # NOVO: Gerencia a restauração de caches e imagens (ANTES de criar e construir)
+    #handle_local_caches
+
+    # 2. Criação de Scripts de Controle (Substitua as funções pelos seus nomes reais)
+    create_publish_script
+    create_load_script
+    create_start_script
+    create_stop_all_script
+    create_stop_app_script
+    create_clear_script
+
+    # 3. Criação da Estrutura e Arquivos de Aplicação
+    create_directory_structure
+
+    # 4. Geração dos arquivos de código das aplicações
+    create_python_files
+    create_java_files
+    create_react_files
+    create_php_files
+
+    # 5. Geração dos arquivos Docker
+    create_dockerfiles
+    create_nginx_conf
+    create_docker_compose
+    
+    # 6. Passos Finais antes de rodar o Docker
+    execute_final_pre_docker_steps
+
+    # 7. Lança os serviços Docker
+    launch_docker_services
+
+    # 8. Limpa e Finaliza
+    finalize_and_cleanup
+}
+
+# Inicia a execução
+main
 
 #################################  BRAINSTORM  ###############################
 
